@@ -1,0 +1,546 @@
+---
+title: "pNet_QC_22q"
+author: "Kevin Sun"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+library(gghalves)
+```
+
+
+# 1. Read data
+```{r}
+
+qc <- read_csv("../22q_PFNs/Quality_Control/22q_QC_Results_Extracted.csv", show_col_types = FALSE)
+
+demo <- read_csv(
+  "../../Analyses/Results/Demographic_matching/matched_all_demo_QC_median_fd_r1x3.csv",
+  show_col_types = FALSE
+)
+
+```
+
+# ------------------------------------------------------------
+# 2. Identify stat_22q == 1 subjects in matched sample
+#
+# Important:
+# QC file IDs look like "sub-011936"
+# demographic file IDs look like 11936
+#
+# parse_number() removes sub- and leading zeros, converts both to 11936
+# ------------------------------------------------------------
+```{r}
+demo_22q <- demo %>%
+  filter(stat_22q == 1) %>%
+  mutate(
+    subject_id = as.numeric(subject)
+  ) %>%
+  distinct(subject_id)
+
+qc_22q <- qc %>%
+  mutate(
+    subject_id = as.numeric(str_extract(subdirectory, "\\d+"))
+  ) %>%
+  semi_join(demo_22q, by = "subject_id")
+
+# Check matching
+cat(
+  "Number of stat_22q == 1 subjects:",
+  n_distinct(demo_22q$subject_id),
+  "\n"
+)
+
+cat(
+  "Number found in QC results:",
+  n_distinct(qc_22q$subject_id),
+  "\n"
+)
+
+```
+
+# ============================================================
+# Plot 1: Delta Spatial Correspondence
+# ============================================================
+#
+# For each subject, take the minimum Delta Spatial
+# Correspondence across the 17 networks.
+#
+# Subjects pass QC if this minimum is >= 0.
+# Each plotted observation = one subject.
+# ============================================================
+
+```{r}
+delta_subject <- qc_22q %>%
+  select(
+    subject_id,
+    matches("^Delta_Spatial_Correspondence_[0-9]+$")
+  ) %>%
+  pivot_longer(
+    cols = matches("^Delta_Spatial_Correspondence_[0-9]+$"),
+    names_to = "network",
+    names_pattern = "Delta_Spatial_Correspondence_([0-9]+)",
+    values_to = "delta_spatial_correspondence"
+  ) %>%
+  mutate(
+    network = as.integer(network)
+  ) %>%
+  group_by(subject_id) %>%
+  summarise(
+    # This corresponds to:
+    # np.min(Delta_Spatial_Correspondence, axis=1)
+    delta_spatial_correspondence =
+      min(delta_spatial_correspondence, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+
+# ------------------------------------------------------------
+# Subjects passing pNet spatial QC
+# ------------------------------------------------------------
+
+passed_subjects <- delta_subject %>%
+  filter(delta_spatial_correspondence >= 0) %>%
+  pull(subject_id)
+
+
+delta_passed <- delta_subject %>%
+  filter(subject_id %in% passed_subjects)
+
+
+cat(
+  "Number of 22q subjects:",
+  nrow(delta_subject),
+  "\n"
+)
+
+cat(
+  "Number passing pNet spatial QC:",
+  nrow(delta_passed),
+  "\n"
+)
+
+
+# Colors
+blue <- "#4EA3F1"
+dark <- "#333333"
+
+
+p_delta <- ggplot() +
+
+  # Half violin on left
+  gghalves::geom_half_violin(
+    data = delta_passed,
+    aes(
+      x = 0.9,
+      y = delta_spatial_correspondence,
+      group = 1
+    ),
+    side = "l",
+    fill = blue,
+    color = dark,
+    linewidth = 1.1,
+    alpha = 1,
+    trim = TRUE,
+    width = 0.75
+  ) +
+
+  # Boxplot in center
+  geom_boxplot(
+    data = delta_passed,
+    aes(
+      x = 1,
+      y = delta_spatial_correspondence,
+      group = 1
+    ),
+    width = 0.12,
+    fill = blue,
+    color = dark,
+    linewidth = 1.1,
+    outlier.shape = 21,
+    outlier.size = 2.7,
+    outlier.fill = "grey65",
+    outlier.color = "grey40"
+  ) +
+
+  # Individual subjects on right
+  geom_point(
+    data = delta_passed,
+    aes(
+      x = 1.1,
+      y = delta_spatial_correspondence
+    ),
+    color = blue,
+    alpha = 0.50,
+    size = 2
+  ) +
+
+  scale_x_continuous(
+    breaks = 1,
+    labels = "22q11DS Subjects",
+    limits = c(0.45, 1.4),
+    expand = expansion(mult = c(0, 0))
+  ) +
+
+  scale_y_continuous(
+    limits = c(0, 0.6)
+  ) +
+
+  labs(
+    x = NULL,
+    y = "Delta Spatial Correspondence"
+  ) +
+
+  theme_classic(base_size = 22) +
+
+  theme(
+    axis.title.y = element_text(
+      size = 44.75,
+      margin = margin(r = 12)
+    ),
+    axis.text.x = element_text(
+      size = 44.75,
+      color = "black"
+    ),
+    axis.text.y = element_text(
+      size = 44.75,
+      color = "black"
+    ),
+    axis.line = element_line(
+      linewidth = 1.5,
+      color = "black"
+    ),
+    axis.ticks = element_line(
+      linewidth = 1.2,
+      color = "black"
+    ),
+    axis.ticks.length = unit(0.18, "cm"),
+    plot.margin = margin(15, 20, 25, 15)
+  )
+
+
+p_delta
+
+
+ggsave(
+  "../22q_PFNs/Quality_Control/Delta_Spatial_Correspondence_22q_matched.png",
+  p_delta,
+  width = 8,
+  height = 10,
+  dpi = 600,
+  bg = "white"
+)
+ggsave(
+  "../22q_PFNs/Quality_Control/Delta_Spatial_Correspondence_22q_matched.pdf",
+  p_delta,
+  device = cairo_pdf,
+  width = 8,
+  height = 10,
+  dpi = 600,
+  bg = "white"
+)
+```
+
+# ============================================================
+# Plot 2: Functional Coherence
+# ============================================================
+#
+# Functional_Coherence_#         = Personalized
+# Functional_Coherence_Control_# = Group
+#
+# 1. Restrict to subjects passing spatial QC
+# 2. Average across networks within each subject
+# 3. Pair Group vs Personalized at the subject level
+#
+# Each plotted observation = one subject.
+# ============================================================
+```{r}
+personalized <- qc_22q %>%
+  filter(subject_id %in% passed_subjects) %>%
+  select(
+    subject_id,
+    matches("^Functional_Coherence_[0-9]+$")
+  ) %>%
+  pivot_longer(
+    cols = matches("^Functional_Coherence_[0-9]+$"),
+    names_to = "network",
+    names_pattern = "Functional_Coherence_([0-9]+)",
+    values_to = "Personalized"
+  ) %>%
+  mutate(
+    network = as.integer(network)
+  )
+
+
+# ------------------------------------------------------------
+# Group functional coherence
+# ------------------------------------------------------------
+
+group <- qc_22q %>%
+  filter(subject_id %in% passed_subjects) %>%
+  select(
+    subject_id,
+    matches("^Functional_Coherence_Control_[0-9]+$")
+  ) %>%
+  pivot_longer(
+    cols = matches("^Functional_Coherence_Control_[0-9]+$"),
+    names_to = "network",
+    names_pattern = "Functional_Coherence_Control_([0-9]+)",
+    values_to = "Group"
+  ) %>%
+  mutate(
+    network = as.integer(network)
+  )
+
+
+# ------------------------------------------------------------
+# Pair network-level Group and Personalized values
+# ------------------------------------------------------------
+
+functional_paired_network <- personalized %>%
+  inner_join(
+    group,
+    by = c("subject_id", "network")
+  )
+
+
+# ------------------------------------------------------------
+# Average across the 17 networks WITHIN each subject
+#
+#
+# before = np.nanmean(Functional_Coherence_Control[..., :], axis=1)
+# after  = np.nanmean(Functional_Coherence[..., :], axis=1)
+# ------------------------------------------------------------
+
+functional_paired <- functional_paired_network %>%
+  group_by(subject_id) %>%
+  summarise(
+    Group = mean(Group, na.rm = TRUE),
+    Personalized = mean(Personalized, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+
+# Long version for violin + boxplots
+functional_long <- functional_paired %>%
+  pivot_longer(
+    cols = c(Group, Personalized),
+    names_to = "condition",
+    values_to = "functional_coherence"
+  ) %>%
+  mutate(
+    condition = factor(
+      condition,
+      levels = c("Group", "Personalized")
+    )
+  )
+
+
+cat(
+  "Number of paired subjects:",
+  nrow(functional_paired),
+  "\n"
+)
+
+
+# Colors
+coral <- "#FF7F6E"
+blue  <- "#4EA3F1"
+dark  <- "#333333"
+
+
+p_func_coh <- ggplot() +
+
+  # ----------------------------------------------------------
+  # Paired SUBJECT-level lines
+  # ----------------------------------------------------------
+
+  geom_segment(
+    data = functional_paired,
+    aes(
+      x = 1.1,
+      xend = 1.9,
+      y = Group,
+      yend = Personalized
+    ),
+    color = "grey70",
+    alpha = 0.30,
+    linewidth = 0.55
+  ) +
+
+  # ----------------------------------------------------------
+  # GROUP: left half violin
+  # ----------------------------------------------------------
+
+  gghalves::geom_half_violin(
+    data = filter(functional_long, condition == "Group"),
+    aes(
+      x = 0.9,
+      y = functional_coherence,
+      group = 1
+    ),
+    side = "l",
+    fill = coral,
+    color = dark,
+    linewidth = 1,
+    alpha = 1,
+    trim = TRUE,
+    width = 0.65
+  ) +
+
+  # Group boxplot
+  geom_boxplot(
+    data = filter(functional_long, condition == "Group"),
+    aes(
+      x = 1,
+      y = functional_coherence,
+      group = 1
+    ),
+    width = 0.10,
+    fill = coral,
+    color = dark,
+    linewidth = 1,
+    outlier.shape = 21,
+    outlier.size = 2.3,
+    outlier.fill = "grey65",
+    outlier.color = "grey40"
+  ) +
+
+  # Group subject-level observations
+  geom_point(
+    data = functional_paired,
+    aes(
+      x = 1.1,
+      y = Group
+    ),
+    color = coral,
+    alpha = 0.50,
+    size = 2
+  ) +
+
+  # ----------------------------------------------------------
+  # PERSONALIZED: right half violin
+  # ----------------------------------------------------------
+
+  gghalves::geom_half_violin(
+    data = filter(functional_long, condition == "Personalized"),
+    aes(
+      x = 2.1,
+      y = functional_coherence,
+      group = 1
+    ),
+    side = "r",
+    fill = blue,
+    color = dark,
+    linewidth = 1,
+    alpha = 1,
+    trim = TRUE,
+    width = 0.65
+  ) +
+
+  # Personalized boxplot
+  geom_boxplot(
+    data = filter(functional_long, condition == "Personalized"),
+    aes(
+      x = 2,
+      y = functional_coherence,
+      group = 1
+    ),
+    width = 0.10,
+    fill = blue,
+    color = dark,
+    linewidth = 1,
+    outlier.shape = 21,
+    outlier.size = 2.3,
+    outlier.fill = "grey65",
+    outlier.color = "grey40"
+  ) +
+
+  # Personalized subject-level observations
+  geom_point(
+    data = functional_paired,
+    aes(
+      x = 1.9,
+      y = Personalized
+    ),
+    color = blue,
+    alpha = 0.50,
+    size = 2
+  ) +
+
+  # ----------------------------------------------------------
+  # Axes
+  # ----------------------------------------------------------
+
+  scale_x_continuous(
+    breaks = c(1, 2),
+    labels = c(
+      "Group Atlas",
+      "PFNs"
+    ),
+    limits = c(0.45, 2.55),
+    expand = expansion(mult = c(0, 0))
+  ) +
+  
+  scale_y_continuous(
+    limits = c(0.29, 0.55),
+  ) +
+
+  labs(
+    x = NULL,
+    y = "Functional Coherence"
+  ) +
+
+  theme_classic(base_size = 22) +
+
+  theme(
+    axis.title.y = element_text(
+      size = 44.75,
+      margin = margin(r = 12)
+    ),
+    axis.text.x = element_text(
+      size = 44.75,
+      color = "black",
+      lineheight = 0.90
+    ),
+    axis.text.y = element_text(
+      size = 44.75,
+      color = "black"
+    ),
+    axis.line = element_line(
+      linewidth = 1.5,
+      color = "black"
+    ),
+    axis.ticks = element_line(
+      linewidth = 1.2,
+      color = "black"
+    ),
+    axis.ticks.length = unit(0.18, "cm"),
+    plot.margin = margin(15, 20, 25, 15)
+  )
+
+
+p_func_coh
+
+
+ggsave(
+  "../22q_PFNs/Quality_Control/Functional_Coherence_22q_matched.png",
+  p_func_coh,
+  width = 9,
+  height = 10,
+  dpi = 600,
+  bg = "white"
+)
+ggsave(
+  "../22q_PFNs/Quality_Control/Functional_Coherence_22q_matched.pdf",
+  p_func_coh,
+  device = cairo_pdf,
+  width = 9,
+  height = 10,
+  dpi = 600,
+  bg = "white"
+)
+```
