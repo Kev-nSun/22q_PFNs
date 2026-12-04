@@ -69,7 +69,7 @@ colnames(sig_mat) <- c(
   "Mean_sig_Beta"
 )
 
-PFN_names <- c("PFN1", "PFN2", "PFN3", "PFN4", "PFN5", "PFN6", "PFN7", "PFN8", "PFN9", "PFN10", "PFN11", "PFN12", "PFN13", "PFN14", "PFN15", "PFN16", "PFN17")
+PFN_names <- c("DM-B", "SM-foot", "FP-A", "SM-face", "DA-post", "VS-peri", "Salience", "Language", "CingOp", "VS-cent", "SM-lh", "DM-A", "SM-rh", "DA-ant", "ParMem", "Auditory", "FP-B")
 
 sig_TCA_summary <- data.frame(PFN = PFN_names, sig_mat)
 write_csv(sig_TCA_summary,paste0(dirout,"/logTC_gam_vert_normed_loadings_FDR_beta_summary.csv"))
