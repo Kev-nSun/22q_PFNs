@@ -77,18 +77,23 @@ ggsave(paste0(dout,"/22q_v_PFN_TCA_dist.png"), width = 19, height = 16, dpi = 60
 
 ```
 
-## Get raw effect of 22q on log TC Area
+## Get effect of 22q on log TC Area
 ``` {r}
 dout <- "../../Results/22q_TCA"
 dir.create(dout)
 
 model_22q_TCA_log <- gam(log(TC_area) ~ stat_22q+sex+euler+median_fd_combined+s(age,k=4)+s(subclass, bs = "re"),data=matched_all,method = "REML")
 print(summary(model_22q_TCA_log))
+pt   <- summary(model_22q_TCA_log)$p.table
+beta <- pt["stat_22q1", "Estimate"]
+beta_pct     <- (exp(beta)   - 1) * 100
+beta_p <- pt["stat_22q1", "Pr(>|t|)"]
+
 print(tab_model(model_22q_TCA_log,digits=2,digits.p=2,show.se=TRUE,show.stat=TRUE,string.stat = "t",string.se = "Std. Error",show.intercept=TRUE,show.ci = FALSE, p.adjust="none",p.style="scientific", file = paste0(dout,"/22q_Effect_on_TCA_log_REML_subclass.doc")))
 
 ```
 
-## Get raw effect of 22q on log TC Area, no imaging covs
+## Get effect of 22q on log TC Area, no imaging covs
 ``` {r}
 dout <- "../../Results/22q_TCA"
 dir.create(dout)
@@ -110,12 +115,12 @@ print(tab_model(model_22q_TCA_raw,digits=2,digits.p=2,show.se=TRUE,show.stat=TRU
 
 ```
 
-# Scatterplot of 22q Impact on TCA Raw
+# Scatterplot of 22q Impact on log TCA
 ```{r}
 dout <- "../../Results/22q_TCA"
-dir.create(dout)
+dir.create(dout, showWarnings = FALSE, recursive = TRUE)
 
-gam_model <- model_22q_TCA_raw
+gam_model <- model_22q_TCA_log  # log(TC_area) model; rename to match your object
 model_data <- gam_model$model
 
 #Get model-based predictions by getting model-predicted TCA values for each individual's cov profile under both 22q and HC status, then average for each
@@ -145,6 +150,10 @@ X <- predict(
 beta <- coef(gam_model)
 Vb <- vcov(gam_model)
 
+# per-individual predictions on log scale, back-transformed to mm²
+eta <- drop(X %*% beta)
+mu  <- exp(eta)
+
 group_rows <- split(
   seq_len(nrow(prediction_data)),
   prediction_data$.group
@@ -156,24 +165,32 @@ adj_22q_pred <- do.call(
 
     rows <- group_rows[[group_value]]
 
-    mean_X <- colMeans(
-      X[rows, , drop = FALSE]
-    )
+    # average back-transformed predictions (mm²)
+    estimate <- mean(mu[rows])
 
-    estimate <- drop(mean_X %*% beta)
-
+    # delta-method SE (gradient of mean(exp(X b)) wrt b)
+    grad <- colMeans(X[rows, , drop = FALSE] * mu[rows])
     standard_error <- sqrt(
-      drop(mean_X %*% Vb %*% mean_X)
+      drop(grad %*% Vb %*% grad)
     )
+
+    # CI built on log scale, back-transformed (asymmetric, stays positive)
+    se_log <- standard_error / estimate
 
     data.frame(
       stat_22q = group_value,
       predicted = estimate,
-      conf.low = estimate - 1.96 * standard_error,
-      conf.high = estimate + 1.96 * standard_error
+      conf.low = estimate * exp(-1.96 * se_log),
+      conf.high = estimate * exp(1.96 * se_log)
     )
   })
 )
+
+# sanity check - plotted 22q/PNC ratio must equal exp(beta) from the log model
+ratio <- adj_22q_pred$predicted[adj_22q_pred$stat_22q == "1"] /
+  adj_22q_pred$predicted[adj_22q_pred$stat_22q == "0"]
+stopifnot(isTRUE(all.equal(ratio, unname(exp(beta["stat_22q1"])))))
+print(sprintf("Percent change (22q vs PNC): %.2f%%", (ratio - 1) * 100))
 
 adj_22q_pred$stat_22q <- factor(
   adj_22q_pred$stat_22q,
@@ -196,10 +213,9 @@ Fig <- ggplot() +
       x = stat_22q,
       y = TC_area / 1000
     ),
-    width = 0.05,
+    position = position_jitter(width = 0.05, height = 0, seed = 42),  # CHANGED: seed now applied; no jitter on TCA values
     alpha = 0.15,
-    size = 1.8,
-    seed = 42
+    size = 1.8
   ) +
   geom_errorbar(
     data = adj_22q_pred,
@@ -238,10 +254,11 @@ Fig <- ggplot() +
   coord_flip()
 
 print(Fig)
-ggsave(paste0(dout,"/22q_impact_on_TCA_adj_raw_binary_plot_ggavg_REML_flipped_subclass.png"), width = 20, height = 6, dpi = 600, units = "cm")
-ggsave(paste0(dout,"/22q_impact_on_TCA_adj_raw_binary_plot_ggavg_REML_flipped_subclass.pdf"), device = cairo_pdf, width = 20, height = 6, dpi = 600, units = "cm")
 
-write.csv(adj_22q_pred,paste0(dout,"/22q_mod_pred_TSA.csv"))
+ggsave(paste0(dout,"/22q_impact_on_TCA_adj_log_binary_plot_ggavg_REML_flipped_subclass.png"), width = 20, height = 6, dpi = 600, units = "cm")
+ggsave(paste0(dout,"/22q_impact_on_TCA_adj_log_binary_plot_ggavg_REML_flipped_subclass.pdf"), device = cairo_pdf, width = 20, height = 6, dpi = 600, units = "cm")
+
+write.csv(adj_22q_pred, paste0(dout,"/22q_mod_pred_TSA_log.csv"), row.names = FALSE)  # log filename, no row index
 
 ```
 
