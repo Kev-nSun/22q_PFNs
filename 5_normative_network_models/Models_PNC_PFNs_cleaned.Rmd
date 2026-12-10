@@ -12,6 +12,7 @@ library(dplyr)
 library(readr)
 library(sjPlot)
 library(mgcv)
+library(ggtext)
 ```
 
 #Import areas and demographics
@@ -32,7 +33,7 @@ colnames(PNC_TC_and_PFNs_network_areas)[11] <- "PFN9_soft_parcel_normed"
 PNC_demos <- read.csv("../../Inputs/filtered_demo_PNC.csv") #n = 1332
 PNC_all <- merge(PNC_TC_and_PFNs_network_areas,PNC_demos,by="participant_id") # n = 1332
 
-write_csv(PNC_all,paste0("../../Inputs/PNC_filtered_all.csv"))
+#write_csv(PNC_all,paste0("../../Inputs/PNC_filtered_all.csv"))
 
 PFN_names <- c("DM-B", "SM-foot", "FP-A", "SM-face", "DA-post", "VS-peri", "Salience", "Language", "CingOp", "VS-cent", "SM-rh", "DM-A", "SM-lh", "DA-ant", "ParMem", "Auditory", "FP-B")
 
@@ -215,7 +216,7 @@ pvals_bonf <- p.adjust(log_log_results[,2], method = "bonf")
 #PFN_names <- c("PFN1", "PFN2", "PFN3", "PFN4", "PFN5", "PFN6", "PFN7", "PFN8", "PFN9", "PFN10", "PFN11", "PFN12", "PFN13", "PFN14", "PFN15", "PFN16", "PFN17")
 log_log_wald_bonf <-  data.frame(PFN = PFN_names, beta = log_log_results[,1], pvals_bonf = pvals_bonf)
 
-#write_csv(log_log_wald_bonf,paste0(dout,"/PNC_PFNs_log_log_summary_results_bonf_REML_netnames.csv"))
+write_csv(log_log_wald_bonf,paste0(dout,"/PNC_PFNs_log_log_summary_results_bonf_REML_netnames.csv"))
 ```
 
 # Test unimodal vs heteromodal allometry as described in Anderson et al. 2020
@@ -451,7 +452,7 @@ pvals_bonf <- p.adjust(log_log_results_no_euler[,2], method = "bonf")
 #PFN_names <- c("PFN1", "PFN2", "PFN3", "PFN4", "PFN5", "PFN6", "PFN7", "PFN8", "PFN9", "PFN10", "PFN11", "PFN12", "PFN13", "PFN14", "PFN15", "PFN16", "PFN17")
 log_log_wald_no_euler_bonf <-  data.frame(PFN = PFN_names, beta = log_log_results_no_euler[,1], pvals_bonf = pvals_bonf)
 
-#write_csv(log_log_wald_no_euler_bonf,paste0(dout,"/PNC_PFNs_log_log_summary_results_bonf_no_euler_REML_netnames.csv"))
+write_csv(log_log_wald_no_euler_bonf,paste0(dout,"/PNC_PFNs_log_log_summary_results_bonf_no_euler_REML_netnames.csv"))
 ```
 
 ### Bar plot of scaling for no euler models:
@@ -608,7 +609,7 @@ pvals_bonf <- p.adjust(log_log_results_no_age_cov[,2], method = "bonf")
 #PFN_names <- c("PFN1", "PFN2", "PFN3", "PFN4", "PFN5", "PFN6", "PFN7", "PFN8", "PFN9", "PFN10", "PFN11", "PFN12", "PFN13", "PFN14", "PFN15", "PFN16", "PFN17")
 log_log_wald_no_age_cov_bonf <-  data.frame(PFN = PFN_names, beta = log_log_results_no_age_cov[,1], pvals_bonf = pvals_bonf)
 
-#write_csv(log_log_wald_no_age_cov_bonf,paste0(dout,"/PNC_PFNs_log_log_no_age_summary_results_bonf_REML_netnames.csv"))
+write_csv(log_log_wald_no_age_cov_bonf,paste0(dout,"/PNC_PFNs_log_log_no_age_summary_results_bonf_REML_netnames.csv"))
 ```
 
 ### Bar plot of scaling (no age term):
