@@ -118,9 +118,9 @@ print(tab_model(model_22q_TCA_raw,digits=2,digits.p=2,show.se=TRUE,show.stat=TRU
 # Scatterplot of 22q Impact on log TCA
 ```{r}
 dout <- "../../Results/22q_TCA"
-dir.create(dout, showWarnings = FALSE, recursive = TRUE)
+dir.create(dout)
 
-gam_model <- model_22q_TCA_log  # log(TC_area) model; rename to match your object
+gam_model <- model_22q_TCA_raw
 model_data <- gam_model$model
 
 #Get model-based predictions by getting model-predicted TCA values for each individual's cov profile under both 22q and HC status, then average for each
@@ -150,10 +150,6 @@ X <- predict(
 beta <- coef(gam_model)
 Vb <- vcov(gam_model)
 
-# per-individual predictions on log scale, back-transformed to mm²
-eta <- drop(X %*% beta)
-mu  <- exp(eta)
-
 group_rows <- split(
   seq_len(nrow(prediction_data)),
   prediction_data$.group
@@ -165,32 +161,24 @@ adj_22q_pred <- do.call(
 
     rows <- group_rows[[group_value]]
 
-    # average back-transformed predictions (mm²)
-    estimate <- mean(mu[rows])
-
-    # delta-method SE (gradient of mean(exp(X b)) wrt b)
-    grad <- colMeans(X[rows, , drop = FALSE] * mu[rows])
-    standard_error <- sqrt(
-      drop(grad %*% Vb %*% grad)
+    mean_X <- colMeans(
+      X[rows, , drop = FALSE]
     )
 
-    # CI built on log scale, back-transformed (asymmetric, stays positive)
-    se_log <- standard_error / estimate
+    estimate <- drop(mean_X %*% beta)
+
+    standard_error <- sqrt(
+      drop(mean_X %*% Vb %*% mean_X)
+    )
 
     data.frame(
       stat_22q = group_value,
       predicted = estimate,
-      conf.low = estimate * exp(-1.96 * se_log),
-      conf.high = estimate * exp(1.96 * se_log)
+      conf.low = estimate - 1.96 * standard_error,
+      conf.high = estimate + 1.96 * standard_error
     )
   })
 )
-
-# sanity check - plotted 22q/PNC ratio must equal exp(beta) from the log model
-ratio <- adj_22q_pred$predicted[adj_22q_pred$stat_22q == "1"] /
-  adj_22q_pred$predicted[adj_22q_pred$stat_22q == "0"]
-stopifnot(isTRUE(all.equal(ratio, unname(exp(beta["stat_22q1"])))))
-print(sprintf("Percent change (22q vs PNC): %.2f%%", (ratio - 1) * 100))
 
 adj_22q_pred$stat_22q <- factor(
   adj_22q_pred$stat_22q,
@@ -213,9 +201,10 @@ Fig <- ggplot() +
       x = stat_22q,
       y = TC_area / 1000
     ),
-    position = position_jitter(width = 0.05, height = 0, seed = 42),  # CHANGED: seed now applied; no jitter on TCA values
+    width = 0.05,
     alpha = 0.15,
-    size = 1.8
+    size = 1.8,
+    seed = 42
   ) +
   geom_errorbar(
     data = adj_22q_pred,
@@ -254,11 +243,10 @@ Fig <- ggplot() +
   coord_flip()
 
 print(Fig)
+ggsave(paste0(dout,"/22q_impact_on_TCA_adj_raw_binary_plot_ggavg_REML_flipped_subclass.png"), width = 20, height = 6, dpi = 600, units = "cm")
+ggsave(paste0(dout,"/22q_impact_on_TCA_adj_raw_binary_plot_ggavg_REML_flipped_subclass.pdf"), device = cairo_pdf, width = 20, height = 6, dpi = 600, units = "cm")
 
-ggsave(paste0(dout,"/22q_impact_on_TCA_adj_log_binary_plot_ggavg_REML_flipped_subclass.png"), width = 20, height = 6, dpi = 600, units = "cm")
-ggsave(paste0(dout,"/22q_impact_on_TCA_adj_log_binary_plot_ggavg_REML_flipped_subclass.pdf"), device = cairo_pdf, width = 20, height = 6, dpi = 600, units = "cm")
-
-write.csv(adj_22q_pred, paste0(dout,"/22q_mod_pred_TSA_log.csv"), row.names = FALSE)  # log filename, no row index
+write.csv(adj_22q_pred,paste0(dout,"/22q_mod_pred_TSA.csv"))
 
 ```
 
