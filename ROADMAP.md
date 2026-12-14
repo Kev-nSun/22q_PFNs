@@ -2,8 +2,6 @@
 
 <div class="page-header-icon undefined">
 
-<img src="https://app.notion.com/icons/list_purple.svg" class="icon notion-static-icon" />
-
 </div>
 
 # Roadmap for running code
