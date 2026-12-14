@@ -25,23 +25,6 @@ def atlas_dir(deriv: Path, sub: str, ses: str | None, atlas: str) -> Path:
 def stats_dir(deriv: Path, sub: str, ses: str | None) -> Path:
     return subject_dir(deriv, sub, ses) / "stats"
 
-
-def name_midthickness_surface(sub, ses, den, hemi):
-    ses_ent = f"_ses-{ses}" if ses else ""
-    return (
-        f"sub-{sub}{ses_ent}_space-fsLR_den-{den}_hemi-{hemi}"
-        "_desc-template_midthickness.surf.gii"
-    )
-
-
-def name_vertex_area_metric(sub, ses, den, hemi):
-    ses_ent = f"_ses-{ses}" if ses else ""
-    return (
-        f"sub-{sub}{ses_ent}_space-fsLR_den-{den}_hemi-{hemi}"
-        "_desc-template_vertexarea.shape.gii"
-    )
-
-
 def name_vertex_area_dscalar(sub, ses, den):
     ses_ent = f"_ses-{ses}" if ses else ""
     return (
@@ -130,33 +113,6 @@ def run_wb(
 
     return res.stdout if capture else ""
 
-
-def surface_vertex_areas(
-    surface: Path,
-    out_metric: Path,
-    wb_command: str | None = None,
-):
-    """
-    Compute geometric vertex areas directly from a surface mesh.
-
-    Workbench assigns each vertex one third of the area of every
-    triangle incident on that vertex.
-
-    Output units: mm^2.
-    """
-    out_metric.parent.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
-    run_wb(
-        "-surface-vertex-areas",
-        surface,
-        out_metric,
-        wb_command=wb_command,
-    )
-
-
 def cifti_create_dense_scalar(
     out_dscalar: Path,
     left_metric: Path,
@@ -234,30 +190,6 @@ def cifti_math(
     )
 
 
-def _link_or_copy(
-    src: Path,
-    dst: Path,
-    use_symlink: bool = True,
-):
-
-    dst.parent.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
-    if dst.exists() or dst.is_symlink():
-        return
-
-    if use_symlink:
-        try:
-            dst.symlink_to(src)
-            return
-        except OSError:
-            pass
-
-    shutil.copy2(src, dst)
-
-
 def process_subject(
     sub: str,
     roi_dir: Path,
@@ -270,24 +202,13 @@ def process_subject(
     ses: str | None = "PNC1",
     density: str = "32k",
     atlas: str = "PNC_group",
-    use_symlink: bool = True,
 ):
     """
     Compute template-fsLR surface-area-weighted network areas.
 
     IMPORTANT:
-    Vertex areas are calculated directly from the geometric
-    TemplateFlow fsLR midthickness surface using:
+    Vertex areas are taken directly from TemplateFlow desc-vaavg group-average vertex areas.
 
-        wb_command -surface-vertex-areas
-
-    Therefore these are the literal geometric vertex areas of the
-    distributed fsLR template midthickness mesh.
-
-    They are NOT TemplateFlow desc-vaavg group-average vertex areas.
-
-    Results therefore represent network loading integrated over the
-    geometric fsLR template surface.
     """
 
     ANAT = anat_dir(
@@ -343,26 +264,26 @@ def process_subject(
     )
 
     # ------------------------------------------------------------
-    # Get the actual TemplateFlow fsLR midthickness surfaces
+    # TemplateFlow fsLR desc-vaavg vertex-area metrics
     # ------------------------------------------------------------
 
-    template_surf_dir = Path(
+    template_shape_dir = Path(
         "/cbica/projects/bbl_22q/templateflow_home/tpl-fsLR"
     )
 
-    tf_surf_l = (
-        template_surf_dir
-        / "tpl-fsLR_den-32k_hemi-L_midthickness.surf.gii"
+    tf_shape_l = (
+        template_shape_dir
+        / "tpl-fsLR_hemi-L_den-32k_desc-vaavg_midthickness.shape.gii"
     )
 
-    tf_surf_r = (
-        template_surf_dir
-        / "tpl-fsLR_den-32k_hemi-R_midthickness.surf.gii"
+    tf_shape_r = (
+        template_shape_dir
+        / "tpl-fsLR_hemi-R_den-32k_desc-vaavg_midthickness.shape.gii"
     )
 
     for p in (
-        tf_surf_l,
-        tf_surf_r,
+        tf_shape_l,
+        tf_shape_r,
         roi_l,
         roi_r,
     ):
@@ -371,67 +292,9 @@ def process_subject(
                 f"Missing required file: {p}"
             )
 
-    # ------------------------------------------------------------
-    # Put template surfaces in derivatives directory
-    # ------------------------------------------------------------
-
-    surf_l = ANAT / name_midthickness_surface(
-        sub,
-        ses,
-        density,
-        "L",
-    )
-
-    surf_r = ANAT / name_midthickness_surface(
-        sub,
-        ses,
-        density,
-        "R",
-    )
-
-    _link_or_copy(
-        tf_surf_l,
-        surf_l,
-        use_symlink=use_symlink,
-    )
-
-    _link_or_copy(
-        tf_surf_r,
-        surf_r,
-        use_symlink=use_symlink,
-    )
-
-    # ------------------------------------------------------------
-    # Calculate ACTUAL geometric template vertex areas
-    # ------------------------------------------------------------
-
-    area_l = ANAT / name_vertex_area_metric(
-        sub,
-        ses,
-        density,
-        "L",
-    )
-
-    area_r = ANAT / name_vertex_area_metric(
-        sub,
-        ses,
-        density,
-        "R",
-    )
-
-    if not area_l.exists():
-        surface_vertex_areas(
-            surf_l,
-            area_l,
-            wb_command=wb_command,
-        )
-
-    if not area_r.exists():
-        surface_vertex_areas(
-            surf_r,
-            area_r,
-            wb_command=wb_command,
-        )
+    # vaavg: TemplateFlow group-average vertex areas used directly as weights
+    area_l = tf_shape_l
+    area_r = tf_shape_r
 
     # ------------------------------------------------------------
     # Combine hemisphere metrics into cortical CIFTI
@@ -453,8 +316,10 @@ def process_subject(
             wb_command=wb_command,
         )
 
-    # Total geometric area of the template cortex,
-    # restricted by the cortical ROI masks.
+    # ------------------------------------------------------------
+    # Total template (vaavg) cortical area within the ROI masks
+    # ------------------------------------------------------------
+
     tc_area = cifti_sum(
         area_cifti,
         wb_command,
@@ -519,7 +384,7 @@ def process_subject(
                 "den": density,
                 "surface": "template_midthickness",
                 "area_source": (
-                    "TemplateFlow_midthickness_geometry"
+                    "TemplateFlow_desc-vaavg"
                 ),
                 "stat": "SUM",
                 "TC_area": tc_area,
@@ -544,7 +409,7 @@ def process_subject(
                 "den": density,
                 "surface": "template_midthickness",
                 "area_source": (
-                    "TemplateFlow_midthickness_geometry"
+                    "TemplateFlow_desc-vaavg"
                 ),
                 "atlas": atlas,
                 "network": network,
@@ -569,7 +434,7 @@ def process_subject(
         "session": ses or "",
         "surface": "template_midthickness",
         "area_source": (
-            "TemplateFlow_midthickness_geometry"
+            "TemplateFlow_desc-vaavg"
         ),
         "TC_area": tc_area,
         "network_areas": weighted_sums,
